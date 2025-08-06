@@ -1,9 +1,9 @@
 package fr.blackbalrog.oneblock.listeners.admin;
 
 import fr.blackbalrog.oneblock.OneBlock;
-import fr.blackbalrog.oneblock.api.configurations.DefaultConfiguration;
-import fr.blackbalrog.oneblock.api.island.IslandManager;
-import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
+import fr.blackbalrog.oneblock.api.sessions.SessionIslandMember;
+import fr.blackbalrog.oneblock.api.sessions.SessionManager;
+import fr.blackbalrog.oneblock.world.OneBlockWorldManager;
 import fr.blackbalrog.oneblock.world.island.border.BorderIsland;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -13,8 +13,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 
 public class TeleportBorderListener implements Listener
 {
-	private DefaultConfiguration configuration = OneBlock.getInstance().getConfiguration();
-	private IslandManager islandManager = new IslandManager();
+	private SessionManager sessionManager = OneBlock.getInstance().getSessionManager();
 	
 	@EventHandler
 	public void onPlayerCommand(PlayerCommandPreprocessEvent event)
@@ -28,12 +27,18 @@ public class TeleportBorderListener implements Listener
 		
 		Player player = event.getPlayer();
 		Player target = Bukkit.getPlayerExact(parts[1]);
-		if (target == null)
-			return;
+		if (target == null) return;
 		
-		SessionIsland islandAt = this.islandManager.getIslandAt(player.getLocation());
+		if (!target.getLocation().getWorld().getName().equals(OneBlockWorldManager.WORLD_NAME)) return;
 		
-		int size = configuration.getInt("Island.level." + islandAt.getLevel() + ".size");
-		new BorderIsland().setBorder(player, islandAt.getCenterLocation(), size);
+		this.sessionManager.getSessionIslandIdMap().values().forEach(sessionIsland -> {
+			SessionIslandMember sessionIslandMember = sessionIsland.getSessionIslandMember();
+			
+			if (sessionIslandMember.getMembers().contains(target.getUniqueId()))
+			{
+				int size = sessionIsland.getIslandSize().getBlockX();
+				new BorderIsland().setBorder(player, sessionIsland.getCenterLocation(), size);
+			}
+		});
 	}
 }

@@ -1,5 +1,8 @@
 package fr.blackbalrog.oneblock.api.sessions;
 
+import fr.blackbalrog.oneblock.OneBlock;
+import fr.blackbalrog.oneblock.api.message.Console;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -8,6 +11,7 @@ public class SessionManager
 {
 	private Map<UUID, SessionPlayer> sessionPlayerMap;
 	private Map<UUID, SessionIsland> sessionIslandMap;
+	private Console console = OneBlock.getInstance().getConsole();
 	
 	public SessionManager()
 	{
@@ -35,23 +39,43 @@ public class SessionManager
 		return this.sessionPlayerMap;
 	}
 	
-	public void createSessionIsland(UUID playerUUID)
+	public void createSessionIslandId(UUID id)
 	{
-		if (!this.sessionIslandMap.containsKey(playerUUID)) this.sessionIslandMap.put(playerUUID, new SessionIsland());
+		if (!this.sessionIslandMap.containsKey(id))
+		{
+			this.sessionIslandMap.put(id, new SessionIsland());
+		}
 	}
 	
-	public void removeSessionIsland(UUID playerUUID)
+	public void removeSessionIslandId(UUID id)
 	{
-		this.sessionIslandMap.remove(playerUUID);
+		this.sessionIslandMap.remove(id);
 	}
 	
-	public SessionIsland getSessionIsland(UUID playerUUID)
+	public SessionIsland getSessionIslandId(UUID id)
 	{
-		return this.sessionIslandMap.get(playerUUID);
+		return this.sessionIslandMap.get(id);
 	}
 	
-	public Map<UUID, SessionIsland> getSessionIslandMap()
+	public Map<UUID, SessionIsland> getSessionIslandIdMap()
 	{
 		return this.sessionIslandMap;
 	}
+	
+	public void clearAllSessions()
+	{
+		if (this.sessionPlayerMap != null)
+		{
+			this.sessionPlayerMap.clear();
+			this.console.setDebug("Sessions des joueurs supprimées");
+		}
+		
+		if (this.sessionIslandMap != null)
+		{
+			this.sessionIslandMap.clear();
+			this.console.setDebug("Sessions des îles supprimées");
+		}
+	}
+	
+	
 }

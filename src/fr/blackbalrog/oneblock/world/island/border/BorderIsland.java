@@ -18,9 +18,9 @@ public class BorderIsland
 		double cz = center.getBlockZ() + 0.5;
 		
 		double diameter = (size * 2.0 + 2.0) /2;
+		this.border.setSize(diameter);
 		
 		this.border.setCenter(cx, cz);
-		this.border.setSize(diameter);
 		this.border.setWarningDistance(0);
 		this.border.setWarningTime(0);
 		

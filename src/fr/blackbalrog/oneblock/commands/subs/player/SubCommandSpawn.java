@@ -3,6 +3,7 @@ package fr.blackbalrog.oneblock.commands.subs.player;
 import fr.blackbalrog.oneblock.OneBlock;
 import fr.blackbalrog.oneblock.api.command.handler.player.SubCommandPlayer;
 import fr.blackbalrog.oneblock.api.message.Console;
+import fr.blackbalrog.oneblock.api.message.ConsoleMessage;
 import fr.blackbalrog.oneblock.world.spawn.SpawnLocation;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -19,7 +20,7 @@ public class SubCommandSpawn implements SubCommandPlayer
 	{
 		if (!(sender instanceof Player))
 		{
-			this.console.setError("Seul un joueur peut effectuer cette commande");
+			this.console.setError(ConsoleMessage.isNotPlayer());
 			return false;
 		}
 		

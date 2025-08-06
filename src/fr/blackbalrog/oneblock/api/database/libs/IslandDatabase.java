@@ -2,6 +2,9 @@ package fr.blackbalrog.oneblock.api.database.libs;
 
 import fr.blackbalrog.oneblock.OneBlock;
 import fr.blackbalrog.oneblock.api.configurations.DefaultConfiguration;
+import fr.blackbalrog.oneblock.api.database.builder.ADatabase;
+import fr.blackbalrog.oneblock.api.database.builder.DatabaseBuilder;
+import fr.blackbalrog.oneblock.api.database.connection.Database;
 import fr.blackbalrog.oneblock.api.message.Console;
 import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
 import fr.blackbalrog.oneblock.api.sessions.SessionManager;
@@ -10,251 +13,373 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.json.JSONObject;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
-import java.util.stream.Collectors;
 
-public class IslandDatabase
+public class IslandDatabase extends ADatabase
 {
 	
-	private final Connection connection = OneBlock.getInstance().getDatabase().getConnection();
+	private Connection connection = OneBlock.getInstance().getDatabase().getConnection();
 	private SessionManager sessionManager = OneBlock.getInstance().getSessionManager();
 	private Console console = OneBlock.getInstance().getConsole();
 	private DefaultConfiguration configuration = OneBlock.getInstance().getConfiguration();
+	private Database database = OneBlock.getInstance().getDatabase();
+	private DefaultConfiguration configurationPrestiges = OneBlock.getInstance().getIslandPrestiges();
 	
-	/**
-	 * Crée la table islands si elle n'existe pas déjà
-	 */
 	public void createTable()
 	{
-		String sql = "CREATE TABLE IF NOT EXISTS islands ("
-				+ " owner_uuid       VARCHAR(36) PRIMARY KEY, "
-				+ " island_name      VARCHAR(255) NOT NULL, "
-				+ " level            INT NOT NULL, "
-				+ " center_location  TEXT NOT NULL, "
-				+ " home_location    TEXT NOT NULL,"
-				+ " regen_location   TEXT NOT NULL, "
-				+ " members          TEXT NOT NULL"
-				+ ");";
+		
+		new DatabaseBuilder("islands")
+				.addStatement("CREATE TABLE IF NOT EXISTS {table} (island_id CHAR(36) PRIMARY KEY)")
+				
+				.addStatement("ALTER TABLE {table} ADD COLUMN owner_uuid            CHAR(36)    NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN island_name           VARCHAR(36) NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN level                 INT         NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN break_block           INT         NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN prestiges             INT         NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN center_location       INT         NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN home_location         INT         NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN regen_location        TEXT        NOT NULL")
+				.addStatement("ALTER TABLE {table} ADD COLUMN created_at TIMESTAMP  DEFAULT     CURRENT_TIMESTAMP")
+				
+				.addStatement("UNIQUE KEY (owner_uuid)")
+				.build();
+		
+		
+		/*
+		String sql = """
+			CREATE TABLE IF NOT EXISTS islands (
+			  island_id        CHAR(36)      PRIMARY KEY,
+			  owner_uuid       CHAR(36)      NOT NULL,
+			  island_name      VARCHAR(255)  NOT NULL,
+			  level            INT           NOT NULL,
+			  break_block      INT           NOT NULL,
+			  prestiges        INT           NOT NULL,
+			  center_location  TEXT          NOT NULL,
+			  home_location    TEXT          NOT NULL,
+			  regen_location   TEXT          NOT NULL,
+			  created_at       TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+			  UNIQUE KEY (owner_uuid)
+			);
+		""";
 		try (Statement statement = this.connection.createStatement())
 		{
 			statement.executeUpdate(sql);
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur création table islands: " + exeption.getMessage());
+			if (this.database.isDisconnected()) this.database.connect();
 		}
+		*/
 	}
 	
-	public SessionIsland loadIsland(UUID ownerUuid)
+	public SessionIsland loadIsland(UUID islandId)
 	{
-		
-		String sql = "SELECT island_name, level, center_location, home_location, regen_location, members "
-				+ "FROM islands WHERE owner_uuid = ?;";
+		String sql = """
+        SELECT owner_uuid,
+               island_name,
+               level,
+               break_block,
+               prestiges,
+               center_location,
+               home_location,
+               regen_location
+        FROM islands
+        WHERE island_id = ?;
+    """;
 		
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
+				// Récupérer ou créer la session de l'île
+				SessionIsland sessionIsland = this.sessionManager.getSessionIslandId(islandId);
 				
-				SessionIsland sessionIsland = this.sessionManager.getSessionIsland(ownerUuid);
+				if (sessionIsland == null)
+				{
+					this.sessionManager.createSessionIslandId(islandId);
+					sessionIsland = this.sessionManager.getSessionIslandId(islandId);
+					sessionIsland.setIslandId(islandId);
+				}
 				
 				if (!resultSet.next())
-				{
-					return sessionIsland;
-				}
+					return sessionIsland; // Si l'île n'existe pas, retourne la session vide
 				
-				sessionIsland.setOwner(ownerUuid);
+				// Initialisation des propriétés de l'île
+				sessionIsland.setIslandId(islandId);
+				sessionIsland.setOwner(UUID.fromString(resultSet.getString("owner_uuid")));
 				sessionIsland.setIslandName(resultSet.getString("island_name"));
 				sessionIsland.setLevel(resultSet.getInt("level"));
+				sessionIsland.setCountBreakBlockGenerator(resultSet.getInt("break_block"));
+				sessionIsland.setPrestige(resultSet.getInt("prestiges"));
 				
-				int level = sessionIsland.getLevel();
-				int size = this.configuration.getInt("Island.level." + level + ".size");
-				sessionIsland.setIslandSize(size);
+				// Définir la taille de l'île en fonction du prestige
+				int size = sessionIsland.getPrestige() == 0
+						? this.configuration.getInt("Island.default.size")
+						: this.configurationPrestiges.getInt("Island.Prestiges." + sessionIsland.getPrestige() + ".gain.island_size");
 				
-				JSONObject center_location = new JSONObject(resultSet.getString("center_location"));
-				World worldCenterIsland = Bukkit.getWorld(center_location.getString("world"));
+				sessionIsland.setIslandSize(size / 2);
+				
+				JSONObject json;
+				
+				// Charger la location du centre
+				json = new JSONObject(resultSet.getString("center_location"));
 				sessionIsland.setCenterLocation(
-						worldCenterIsland,
-						center_location.getDouble("x"),
-						center_location.getDouble("y"),
-						center_location.getDouble("z"),
-						(float) center_location.getDouble("yaw"),
-						(float) center_location.getDouble("pitch")
+						Bukkit.getWorld(json.getString("world")),
+						json.getDouble("x"),
+						json.getDouble("y"),
+						json.getDouble("z"),
+						(float) json.getDouble("yaw"),
+						(float) json.getDouble("pitch")
 				);
 				
-				JSONObject homeLocation = new JSONObject(resultSet.getString("home_location"));
-				World worldHomeIsland = Bukkit.getWorld(homeLocation.getString("world"));
+				// Charger la location de la maison
+				json = new JSONObject(resultSet.getString("home_location"));
 				sessionIsland.setHomeLocation(new Location(
-						worldHomeIsland,
-						homeLocation.getDouble("x"),
-						homeLocation.getDouble("y"),
-						homeLocation.getDouble("z"),
-						(float) homeLocation.getDouble("yaw"),
-						(float) homeLocation.getDouble("pitch")
+						Bukkit.getWorld(json.getString("world")),
+						json.getDouble("x"),
+						json.getDouble("y"),
+						json.getDouble("z"),
+						(float) json.getDouble("yaw"),
+						(float) json.getDouble("pitch")
 				));
 				
-				JSONObject regenBlockLocation = new JSONObject(resultSet.getString("regen_location"));
-				World worldBlockRegen = Bukkit.getWorld(regenBlockLocation.getString("world"));
+				// Charger la location du bloc de régénération
+				json = new JSONObject(resultSet.getString("regen_location"));
 				sessionIsland.setLocationBlockRegen(new Location(
-						worldBlockRegen,
-						regenBlockLocation.getDouble("x"),
-						regenBlockLocation.getDouble("y"),
-						regenBlockLocation.getDouble("z")
+						Bukkit.getWorld(json.getString("world")),
+						json.getInt("x"),
+						json.getInt("y"),
+						json.getInt("z")
 				));
 				
-				String members = resultSet.getString("members");
-				if (members != null && !members.isEmpty())
-				{
-					List<UUID> listMembers = Arrays.stream(members.split(","))
-							.map(UUID::fromString)
-							.collect(Collectors.toList());
-					sessionIsland.setMembersIsland(listMembers);
-				}
-				/*
-				console.setDebug("========== BASE DE DONNEE ==========");
-				console.setDebug("Owner: " + ownerUuid);
-				console.setDebug("Nom de l'île: " + sessionIsland.getIslandName());
-				console.setDebug("Level: " + sessionIsland.getLevel());
-				console.setDebug("Spawn Location: " + sessionIsland.getLocationSpawnIsland());
-				console.setDebug("Block Regen Location: " + sessionIsland.getLocationBlockRegen());
-				sessionIsland.getMembersIsland().forEach(uuid -> console.setDebug("Membre: " + uuid));
-				*/
 				return sessionIsland;
 			}
 		}
 		catch (SQLException exception)
 		{
-			exception.printStackTrace();
+			this.console.setError("Erreur loadIsland: " + exception.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
 			return null;
 		}
 	}
 	
 	
-	/**
-	 * Insert ou met à jour une île, en serialisant spawn_location et regen_location en JSON.
-	 */
 	public void upsertIsland(SessionIsland sessionIsland)
 	{
-		String sql = "REPLACE INTO islands " +
-				"(owner_uuid, island_name, level, center_location, home_location, regen_location, members) " +
-				"VALUES (?, ?, ?, ?, ?, ?, ?);";
+		String sql = """
+			INSERT INTO islands (
+			  island_id,
+			  owner_uuid,
+			  island_name,
+			  level,
+			  break_block,
+			  prestiges,
+			  center_location,
+			  home_location,
+			  regen_location
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE
+			  owner_uuid       = VALUES(owner_uuid),
+			  island_name      = VALUES(island_name),
+			  level            = VALUES(level),
+			  break_block      = VALUES(break_block),
+			  prestiges        = VALUES(prestiges),
+			  center_location  = VALUES(center_location),
+			  home_location    = VALUES(home_location),
+			  regen_location   = VALUES(regen_location);
+		""";
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, sessionIsland.getOwnerUuid().toString());
-			preparedStatement.setString(2, sessionIsland.getIslandName());
-			preparedStatement.setInt(3, sessionIsland.getLevel());
+			preparedStatement.setString(1, sessionIsland.getIslandId().toString());
+			preparedStatement.setString(2, sessionIsland.getOwnerUuid().toString());
+			preparedStatement.setString(3, sessionIsland.getIslandName());
+			preparedStatement.setInt(4, sessionIsland.getLevel());
+			preparedStatement.setInt(5, sessionIsland.getCountBreakBlockGenerator());
+			preparedStatement.setInt(6, sessionIsland.getPrestige());
 			
-			Location centerLocation = sessionIsland.getCenterLocation();
-			JSONObject centerJson = new JSONObject()
-					.put("world", centerLocation.getWorld().getName())
-					.put("x", centerLocation.getX())
-					.put("y", centerLocation.getY())
-					.put("z", centerLocation.getZ())
-					.put("yaw", centerLocation.getYaw())
-					.put("pitch", centerLocation.getPitch());
-			preparedStatement.setString(4, centerJson.toString());
+			JSONObject json;
 			
-			Location homeLocation = sessionIsland.getHomeLocation();
-			JSONObject homeJson = new JSONObject()
-					.put("world", homeLocation.getWorld().getName())
-					.put("x", homeLocation.getX())
-					.put("y", homeLocation.getY())
-					.put("z", homeLocation.getZ())
-					.put("yaw", homeLocation.getYaw())
-					.put("pitch", homeLocation.getPitch());
-			preparedStatement.setString(5, homeJson.toString());
+			json = new JSONObject()
+					.put("world", sessionIsland.getCenterLocation().getWorld().getName())
+					.put("x", sessionIsland.getCenterLocation().getX())
+					.put("y", sessionIsland.getCenterLocation().getY())
+					.put("z", sessionIsland.getCenterLocation().getZ())
+					.put("yaw", sessionIsland.getCenterLocation().getYaw())
+					.put("pitch", sessionIsland.getCenterLocation().getPitch());
+			preparedStatement.setString(7, json.toString());
 			
-			Location regeneBlockLocation = sessionIsland.getLocationBlockRegen();
-			JSONObject regenJson = new JSONObject()
-					.put("world", regeneBlockLocation.getWorld().getName())
-					.put("x", regeneBlockLocation.getX())
-					.put("y", regeneBlockLocation.getY())
-					.put("z", regeneBlockLocation.getZ());
-			preparedStatement.setString(6, regenJson.toString());
+			json = new JSONObject()
+					.put("world", sessionIsland.getHomeLocation().getWorld().getName())
+					.put("x", sessionIsland.getHomeLocation().getX())
+					.put("y", sessionIsland.getHomeLocation().getY())
+					.put("z", sessionIsland.getHomeLocation().getZ())
+					.put("yaw", sessionIsland.getHomeLocation().getYaw())
+					.put("pitch", sessionIsland.getHomeLocation().getPitch());
+			preparedStatement.setString(8, json.toString());
 			
-			List<UUID> membersList = sessionIsland.getMembersIsland();
-			if (membersList != null && !membersList.isEmpty())
+			json = new JSONObject()
+					.put("world", sessionIsland.getLocationBlockRegen().getWorld().getName())
+					.put("x", sessionIsland.getLocationBlockRegen().getX())
+					.put("y", sessionIsland.getLocationBlockRegen().getY())
+					.put("z", sessionIsland.getLocationBlockRegen().getZ());
+			preparedStatement.setString(9, json.toString());
+			
+			preparedStatement.executeUpdate();
+		}
+		catch (SQLException exeption)
+		{
+			this.console.setError("Erreur upsertIsland: " + exeption.getMessage());
+			if (this.database.isDisconnected()) this.database.connect();
+		}
+	}
+	
+	/**
+	 * @apiNote Sauvegarde les données du fichier dans la table
+	 */
+	public void sendFromFileToDatabase(String islandId)
+	{
+		Path dataFolderPath = OneBlock.getInstance().getDataFolder().toPath().resolve("Data_Islands");
+		Path filePath = dataFolderPath.resolve(islandId + ".sql");
+		
+		try
+		{
+			// Vérifier si le fichier existe
+			if (Files.exists(filePath))
 			{
-				String members = membersList.stream()
-						.map(UUID::toString)
-						.collect(Collectors.joining(","));
-				preparedStatement.setString(7, members);
+				// Lire le contenu du fichier
+				List<String> queries = Files.readAllLines(filePath, StandardCharsets.UTF_8);
+				
+				// Se connecter à la base de données
+				try (Connection connection = this.database.getConnection())
+				{
+					// Exécuter chaque requête SQL lue du fichier
+					for (String query : queries)
+					{
+						try (PreparedStatement preparedStatement = connection.prepareStatement(query))
+						{
+							// Exécuter la requête
+							preparedStatement.executeUpdate();
+						}
+					}
+					
+					this.console.setDebug("Requête(s) SQL envoyée(s) à la base de données");
+				}
 			}
 			else
 			{
-				preparedStatement.setString(7, "");
+				this.console.setError("Le fichier SQL pour l'île " + islandId + " n'existe pas");
 			}
-			
-			preparedStatement.executeUpdate();
-		}
-		catch (SQLException exeption)
+		} catch (IOException | SQLException exception)
 		{
-			exeption.printStackTrace();
+			exception.printStackTrace();
 		}
 	}
 	
 	/**
-	 * Supprime une île et son index.
+	 * Supprime une île (cascades sur island_members)
 	 */
-	public void deleteIsland(UUID ownerUuid)
+	public void deleteIsland(UUID islandId)
 	{
-		String sql = "DELETE FROM islands WHERE owner_uuid = ?;";
+		String sql = "DELETE FROM islands WHERE island_id = ?;";
+		
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			preparedStatement.executeUpdate();
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur deleteIsland: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 		}
 	}
 	
-	public List<UUID> getAllOwnerUuids()
+	/**
+	 * Retourne tous les UUID des îles existantes
+	 */
+	public List<UUID> getAllIslandIds()
 	{
-		List<UUID> uuids = new ArrayList<>();
-		try (Statement statement = this.connection.createStatement(); ResultSet resultSet = statement.executeQuery("SELECT owner_uuid FROM islands"))
-		{
+		List<UUID> list = new ArrayList<>();
+		String sql = "SELECT island_id FROM islands;";
+		
+		try (Connection connection = this.database.getConnection();
+		     Statement statement = connection.createStatement();
+		     ResultSet resultSet = statement.executeQuery(sql)) {
+			
 			while (resultSet.next())
 			{
-				uuids.add(UUID.fromString(resultSet.getString("owner_uuid")));
+				list.add(UUID.fromString(resultSet.getString(1)));
+			}
+			
+			if (list.isEmpty())
+			{
+				this.console.setDebug("Aucune île trouvée dans la base de données");
 			}
 		}
-		catch (SQLException exeption)
+		catch (SQLException exception)
 		{
-			throw new RuntimeException(exeption);
+			this.console.setError("Erreur getAllIslandIds: " + exception.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			exception.printStackTrace();
 		}
-		return uuids;
+		return list;
 	}
 	
-	/** Retourne le propriétaire (UUID) de l'île en base, ou null. */
-	public UUID getOwner(UUID ownerUuid)
+	
+	/**
+	 * Renvoie l'UUID du propriétaire d'une île
+	 */
+	public UUID getOwner(UUID islandId)
 	{
-		String sql = "SELECT owner_uuid FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT owner_uuid FROM islands WHERE island_id = ?;";
+		
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
-				return resultSet.next() ? UUID.fromString(resultSet.getString("owner_uuid")) : null;
+				return resultSet.next()
+						? UUID.fromString(resultSet.getString("owner_uuid"))
+						: null;
 			}
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur getOwner: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 			return null;
 		}
 	}
 	
-	/** Retourne le level de l'île en base, ou -1 si introuvable. */
-	public int getLevel(UUID ownerUuid)
+	// Retourne le level de l'île, ou -1 si introuvable
+	public int getLevel(UUID islandId)
 	{
-		String sql = "SELECT level FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT level FROM islands WHERE island_id = ?;";
+		
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
 				return resultSet.next() ? resultSet.getInt("level") : -1;
@@ -262,137 +387,137 @@ public class IslandDatabase
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
-			return 0;
+			this.console.setError("Erreur getLevel: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
+			return -1;
 		}
 	}
 	
-	/** Retourne la Location du spawn de l'île, ou null si introuvable. */
-	public Location getCenterLocation(UUID ownerUuid)
+	// Retourne la Location du center, ou null si introuvable
+	public Location getCenterLocation(UUID islandId)
 	{
-		String sql = "SELECT center_location FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT center_location FROM islands WHERE island_id = ?;";
+		
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
 				if (!resultSet.next()) return null;
-				JSONObject spawnLocation = new JSONObject(resultSet.getString("spawn_location"));
-				World world = Bukkit.getWorld(spawnLocation.getString("world"));
+				JSONObject centerLocationJSON = new JSONObject(resultSet.getString("center_location"));
+				World worldLocationCenter = Bukkit.getWorld(centerLocationJSON.getString("world"));
 				return new Location(
-						world,
-						spawnLocation.getDouble("x"),
-						spawnLocation.getDouble("y"),
-						spawnLocation.getDouble("z"),
-						(float) spawnLocation.getDouble("yaw"),
-						(float) spawnLocation.getDouble("pitch")
+						worldLocationCenter,
+						centerLocationJSON.getDouble("x"),
+						centerLocationJSON.getDouble("y"),
+						centerLocationJSON.getDouble("z"),
+						(float) centerLocationJSON.getDouble("yaw"),
+						(float) centerLocationJSON.getDouble("pitch")
 				);
 			}
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur getCenterLocation: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 			return null;
 		}
 	}
 	
-	public Location getHomeLocation(UUID ownerUuid)
+	// Retourne la Location du home, ou null si introuvable
+	public Location getHomeLocation(UUID islandId)
 	{
-		String sql = "SELECT home_location FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT home_location FROM islands WHERE island_id = ?;";
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
 				if (!resultSet.next()) return null;
-				JSONObject homeLocation = new JSONObject(resultSet.getString("home_location"));
-				World world = Bukkit.getWorld(homeLocation.getString("world"));
+				JSONObject homeLocationJSON = new JSONObject(resultSet.getString("home_location"));
+				World worldLocationHome = Bukkit.getWorld(homeLocationJSON.getString("world"));
 				return new Location(
-						world,
-						homeLocation.getDouble("x"),
-						homeLocation.getDouble("y"),
-						homeLocation.getDouble("z"),
-						(float) homeLocation.getDouble("yaw"),
-						(float) homeLocation.getDouble("pitch")
+						worldLocationHome,
+						homeLocationJSON.getDouble("x"),
+						homeLocationJSON.getDouble("y"),
+						homeLocationJSON.getDouble("z"),
+						(float) homeLocationJSON.getDouble("yaw"),
+						(float) homeLocationJSON.getDouble("pitch")
 				);
 			}
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur getHomeLocation: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 			return null;
 		}
 	}
 	
-	/** Retourne la Location du bloc de régénération, ou null si introuvable. */
-	public Location getRegenLocation(UUID ownerUuid)
+	// Retourne la Location du bloc de régénération, ou null si introuvable
+	public Location getRegenLocation(UUID islandId)
 	{
-		String sql = "SELECT regen_location FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT regen_location FROM islands WHERE island_id = ?;";
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
 				if (!resultSet.next()) return null;
-				String regen = resultSet.getString("regen_location");
-				if (regen == null || regen.isEmpty()) return null;
-				JSONObject regenBlockLocation = new JSONObject(regen);
-				World world = Bukkit.getWorld(regenBlockLocation.getString("world"));
+				JSONObject regenBlockLocationJSON = new JSONObject(resultSet.getString("regen_location"));
+				World worldLocationRegenBlock = Bukkit.getWorld(regenBlockLocationJSON.getString("world"));
 				return new Location(
-						world,
-						regenBlockLocation.getDouble("x"),
-						regenBlockLocation.getDouble("y"),
-						regenBlockLocation.getDouble("z")
+						worldLocationRegenBlock,
+						regenBlockLocationJSON.getDouble("x"),
+						regenBlockLocationJSON.getDouble("y"),
+						regenBlockLocationJSON.getDouble("z")
 				);
 			}
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur getRegenLocation: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 			return null;
 		}
 	}
 	
-	/** Retourne la liste des membres (UUID), ou vide si introuvable. */
-	public List<UUID> getMembers(UUID ownerUuid)
+	// (Optionnel) Retourne le nom de l’île, ou null si introuvable
+	public String getIslandName(UUID islandId)
 	{
-		String sql = "SELECT members FROM islands WHERE owner_uuid = ?;";
+		String sql = "SELECT island_name FROM islands WHERE island_id = ?;";
 		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
 		{
-			preparedStatement.setString(1, ownerUuid.toString());
-			try (ResultSet resultSet = preparedStatement.executeQuery())
-			{
-				if (!resultSet.next()) return Collections.emptyList();
-				String mem = resultSet.getString("members");
-				if (mem == null || mem.isEmpty()) return Collections.emptyList();
-				List<UUID> list = new ArrayList<>();
-				for (String s : mem.split(",")) list.add(UUID.fromString(s));
-				return list;
-			}
-		}
-		catch (SQLException exeption)
-		{
-			exeption.printStackTrace();
-			return Collections.emptyList();
-		}
-	}
-	
-	/**
-	 * Retourne le nom de l'île pour le propriétaire donné, ou null si introuvable.
-	 */
-	public String getIslandName(UUID ownerUuid)
-	{
-		String sql = "SELECT island_name FROM islands WHERE owner_uuid = ?;";
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
-		{
-			preparedStatement.setString(1, ownerUuid.toString());
+			preparedStatement.setString(1, islandId.toString());
 			try (ResultSet resultSet = preparedStatement.executeQuery())
 			{
 				return resultSet.next() ? resultSet.getString("island_name") : null;
 			}
-		} catch (SQLException exeption)
+		}
+		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
+			this.console.setError("Erreur getIslandName: " + exeption.getMessage());
+			if (this.database.isDisconnected())
+			{
+				this.database.connect();
+			}
+			//exeption.printStackTrace();
 			return null;
 		}
 	}

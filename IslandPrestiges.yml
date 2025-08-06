@@ -1,0 +1,16 @@
+Island:
+  Prestiges:
+    1:
+      required:
+        money: 500
+      gain:
+        island_size: 100
+        commandes:
+          - ""
+    2:
+      required:
+        money: 500
+      gain:
+        island_size: 200
+        commandes:
+          - ""

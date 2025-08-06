@@ -1,106 +1,123 @@
 package fr.blackbalrog.oneblock.api.database.connection;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import fr.blackbalrog.oneblock.OneBlock;
-import fr.blackbalrog.oneblock.api.configurations.DefaultConfiguration;
 import fr.blackbalrog.oneblock.api.message.Console;
-import org.bukkit.configuration.ConfigurationSection;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class Database
 {
-	private DatabaseReference reference;
-	private DefaultConfiguration configuration = OneBlock.getInstance().getConfiguration();
-	private Connection connection;
+	
+	private HikariDataSource dataSource;
 	private Console console = OneBlock.getInstance().getConsole();
 	
 	public Database()
 	{
-		ConfigurationSection section = configuration.getConfigurationSection("Database");
-		this.reference = new DatabaseReference(
-				section.getString("hote"),
-				section.getString("databaseName"),
-				section.getString("username"),
-				section.getString("password"),
-				section.getInt("port")
-		);
+		// Charger la configuration pour la base de données depuis le fichier config.yml
+		String host = OneBlock.getInstance().getConfiguration().getString("Database.hote");
+		String dbName = OneBlock.getInstance().getConfiguration().getString("Database.databaseName");
+		String username = OneBlock.getInstance().getConfiguration().getString("Database.username");
+		String password = OneBlock.getInstance().getConfiguration().getString("Database.password");
+		int port = OneBlock.getInstance().getConfiguration().getInt("Database.port");
+		
+		// Configurer HikariCP
+		HikariConfig config = new HikariConfig();
+		config.setJdbcUrl("jdbc:mysql://" + host + ":" + port + "/" + dbName + "?useSSL=false&serverTimezone=UTC");
+		config.setUsername(username);
+		config.setPassword(password);
+		config.setMaximumPoolSize(50); // Nombre maximum de connexions dans le pool
+		config.setConnectionTimeout(30000); // Timeout de connexion
+		config.setIdleTimeout(600000); // Timeout d'inactivité des connexions
+		config.setMaxLifetime(1800000); // Durée de vie maximale d'une connexion
+		
+		// Initialiser le pool de connexions
+		this.dataSource = new HikariDataSource(config);
 	}
 	
-	/**
-	 * Établit la connexion à la base de données.
-	 */
+	// Méthode pour se connecter explicitement à la base de données (optionnelle)
 	public void connect()
 	{
-		if (this.connection != null) return;
-		
-		String url = String.format(
-				"jdbc:mysql://%s:%d/%s?useSSL=false&serverTimezone=UTC",
-				this.reference.hote(), this.reference.port(), this.reference.databaseName()
-		);
-		
 		try
 		{
-			this.connection = DriverManager.getConnection(
-					url,
-					this.reference.username(),
-					this.reference.password()
-			);
-			this.console.setDebug("Connecté à la base de données MySQL");
+			// On essaie de récupérer une connexion à la base de données
+			try (Connection connection = this.getConnection())
+			{
+				if (connection != null)
+				{
+					this.console.setDebug("Connexion à la base de données réussie");
+				}
+			}
 		}
 		catch (SQLException exeption)
 		{
-			this.console.setError("Erreur de connexion à la base de données: §4" + exeption.getMessage());
-			//exeption.printStackTrace();
+			//this.console.setError("Erreur lors de la connexion à la base de données: " + exeption.getMessage());
 		}
 	}
 	
-	/**
-	 * Ferme la connexion à la base de données
-	 */
+	
+	// Méthode pour obtenir une connexion
+	public Connection getConnection()
+	{
+		try
+		{
+			Connection connection = dataSource.getConnection();
+			if (connection != null && connection.isValid(2))
+			{
+				return connection;  // Retourne la connexion si elle est valide
+			}
+		}
+		catch (SQLException exeption)
+		{
+			//this.console.setError("Erreur lors de la récupération de la connexion à la base de données: " + exeption.getMessage());
+		}
+		return null;  // Si la connexion est invalide ou null
+	}
+	
+	
+	// Méthode pour fermer le pool de connexions
 	public void disconnect()
 	{
-		if (this.connection != null)
+		if (dataSource != null)
 		{
-			try
-			{
-				this.connection.close();
-				this.console.setDebug("Déconnecté de la base de données");
-			}
-			catch (SQLException exeption)
-			{
-				this.console.setError("Erreur lors de la déconnexion: " + exeption.getMessage());
-				exeption.printStackTrace();
-			}
-			finally
-			{
-				this.connection = null;
-			}
+			dataSource.close();
+			this.console.setDebug("Le pool de connexions a été fermé");
 		}
 	}
 	
-	/**
-	 * Vérifie si la connexion est fermée ou n'a jamais été ouverte
-	 */
+	// Méthode pour vérifier si la connexion est fermée
 	public boolean isDisconnected()
 	{
-		try
+		try (Connection connection = this.getConnection())
 		{
-			return this.connection == null || this.connection.isClosed();
+			return connection == null || connection.isClosed();
 		}
 		catch (SQLException exeption)
 		{
-			exeption.printStackTrace();
 			return true;
 		}
 	}
 	
-	/**
-	 * Retourne la connexion active
-	 */
-	public Connection getConnection()
+	// Méthode pour maintenir la connexion active (ping périodique)
+	public void startKeepAlive()
 	{
-		return this.connection;
+		Executors.newScheduledThreadPool(1).scheduleAtFixedRate(() -> {
+			try (Connection connection = this.getConnection())
+			{
+				if (connection != null && !connection.isClosed())
+				{
+					connection.createStatement().executeQuery("SELECT 1");
+					//this.console.setDebug("Connexion maintenue active");
+				}
+			}
+			catch (SQLException exeption)
+			{
+				this.console.setError("Erreur lors du ping de la base de données: " + exeption.getMessage());
+			}
+		}, 0, 30, TimeUnit.MINUTES);
 	}
 }

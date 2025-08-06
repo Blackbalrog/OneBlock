@@ -4,20 +4,33 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.util.Vector;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 public class SessionIsland
 {
+	private UUID id;
 	private UUID ownerUuid;
 	private String islandName;
 	private Location locationCenter;
 	private Location homeLocation;
 	private Location locationBlockRegen;
-	private int level;
 	private Vector islandSize;
-	private List<UUID> listMembersIsland = new ArrayList<>();
+	private int prestige = 0;
+	private int level = 0;
+	private int countBreakBlockGenerator = 0;
+	
+	private SessionIslandMember sessionIslandMember;
+	private SessionWarps sessionWarps;
+	
+	public void setIslandId(UUID id)
+	{
+		this.id = id;
+	}
+	
+	public UUID getIslandId()
+	{
+		return this.id;
+	}
 	
 	public void setOwner(UUID ownerUuid)
 	{
@@ -49,8 +62,6 @@ public class SessionIsland
 		return this.locationCenter;
 	}
 	
-	
-	
 	public void setLocationBlockRegen(Location loc)
 	{
 		this.locationBlockRegen = loc;
@@ -73,22 +84,12 @@ public class SessionIsland
 	
 	public void setIslandSize(int size)
 	{
-		this.islandSize = new Vector(size/2, 0, size/2);
+		this.islandSize = new Vector(size*2, 0, size*2);
 	}
 	
 	public Vector getIslandSize()
 	{
 		return this.islandSize;
-	}
-	
-	public void setMembersIsland(List<UUID> list)
-	{
-		this.listMembersIsland = list != null ? list : new ArrayList<>();
-	}
-	
-	public List<UUID> getMembersIsland()
-	{
-		return this.listMembersIsland;
 	}
 	
 	public void setHomeLocation(Location homeLocation)
@@ -100,4 +101,53 @@ public class SessionIsland
 	{
 		return this.homeLocation;
 	}
+	
+	public void setPrestige(int prestige)
+	{
+		this.prestige = prestige;
+	}
+	
+	public int getPrestige()
+	{
+		return this.prestige;
+	}
+	
+	public void setCountBreakBlockGenerator(int countBreakBlockGenerator)
+	{
+		this.countBreakBlockGenerator = countBreakBlockGenerator;
+	}
+	
+	public int getCountBreakBlockGenerator()
+	{
+		return this.countBreakBlockGenerator;
+	}
+	
+	public void setSessionIslandMember(SessionIslandMember sessionIslandMember)
+	{
+		this.sessionIslandMember = sessionIslandMember;
+	}
+	
+	public SessionIslandMember getSessionIslandMember()
+	{
+		if (this.sessionIslandMember == null)
+		{
+			return new SessionIslandMember();
+		}
+		return this.sessionIslandMember;
+	}
+
+	public void setSessionWarps(SessionWarps sessionWarps)
+	{
+		this.sessionWarps = sessionWarps;
+	}
+	
+	public SessionWarps getSessionWarps()
+	{
+		if (this.sessionWarps == null)
+		{
+			return new SessionWarps();
+		}
+		return this.sessionWarps;
+	}
+	
 }

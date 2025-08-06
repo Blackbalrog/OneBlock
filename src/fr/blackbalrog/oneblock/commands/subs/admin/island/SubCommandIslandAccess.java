@@ -3,6 +3,7 @@ package fr.blackbalrog.oneblock.commands.subs.admin.island;
 import fr.blackbalrog.oneblock.OneBlock;
 import fr.blackbalrog.oneblock.api.command.handler.admin.SubCommandAdmin;
 import fr.blackbalrog.oneblock.api.message.Console;
+import fr.blackbalrog.oneblock.api.message.ConsoleMessage;
 import fr.blackbalrog.oneblock.api.sessions.SessionManager;
 import fr.blackbalrog.oneblock.api.sessions.SessionPlayer;
 import org.bukkit.command.CommandSender;
@@ -28,7 +29,7 @@ public class SubCommandIslandAccess implements SubCommandAdmin
 	{
 		if (!(sender instanceof Player))
 		{
-			this.console.setError("Vous ne pouvez pas executer cette commande");
+			this.console.setError(ConsoleMessage.isNotPlayer());
 			return false;
 		}
 		
@@ -43,8 +44,8 @@ public class SubCommandIslandAccess implements SubCommandAdmin
 		SessionPlayer sessionPlayer = this.sessionManager.getSessionPlayer(player.getUniqueId());
 		if (sessionPlayer == null) return false;
 		
-		sessionPlayer.setAccess(!sessionPlayer.isAccess());
-		player.sendMessage(this.prefix + (sessionPlayer.isAccess() ? "§7Vous avez à présent accès à l'île" : "§7Vous n'avez à présent plus accès à l'île"));
+		sessionPlayer.setAccess(!sessionPlayer.hasAccess());
+		player.sendMessage(this.prefix + (sessionPlayer.hasAccess() ? "§7Vous avez à présent accès à l'île" : "§7Vous n'avez à présent plus accès à l'île"));
 		
 		return true;
 	}

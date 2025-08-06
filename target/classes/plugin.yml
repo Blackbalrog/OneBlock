@@ -14,5 +14,9 @@ permissions:
     description: permission pour definir le spawn
   oneblock.command.admin.access:
     description: permission pour acceder a une ile
-  oneblock.command.admin.level.*:
-    description: permission pour modifier le niveau de l ile d un joueur
+  oneblock.command.admin.give.*:
+    description: permission pour donner l item de block de regeneration
+  oneblock.command.admin.update.level.*:
+    description: permission pour update le level de l ile du joueur
+  oneblock.command.admin.update.prestige.*:
+    description: permission pour update le prestige de l ile du joueur

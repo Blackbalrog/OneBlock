@@ -8,11 +8,10 @@ Database:
   port: 3306
 
 Island:
-  level:
-    1:
-      size: 100
-      blocks:
-        - "DIRT"
-        - "COAL_ORE"
-        - "OAK_WOOD"
-        - "STONE"
+  default:
+    size: 50
+    blocks:
+      - "OAK_WOOD"
+      - "DIRT"
+      - "STONE"
+      - "COAL_ORE"
