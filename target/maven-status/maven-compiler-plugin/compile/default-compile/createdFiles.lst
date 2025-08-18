@@ -3,6 +3,7 @@ fr\blackbalrog\oneblock\api\listener\permission\Permissions.class
 fr\blackbalrog\oneblock\commands\subs\player\island\SubCommandInfoIsland.class
 fr\blackbalrog\oneblock\world\generator\AsyncOneBlockWorld.class
 fr\blackbalrog\oneblock\world\spawn\SpawnLocation.class
+fr\blackbalrog\oneblock\api\manager\DeleteIslandManager.class
 fr\blackbalrog\oneblock\listeners\island\protections\player\ProtectionBlockBreakListener.class
 fr\blackbalrog\oneblock\api\manager\IslandManager.class
 fr\blackbalrog\oneblock\listeners\island\protections\patchs\PistonProtectionListener.class
@@ -29,9 +30,9 @@ fr\blackbalrog\oneblock\world\generator\VoidWorldGenerator$1.class
 fr\blackbalrog\oneblock\commands\subs\admin\update\actions\LevelAction.class
 fr\blackbalrog\oneblock\commands\subs\admin\configuration\SubCommandReload.class
 fr\blackbalrog\oneblock\api\command\handler\admin\SubCommandAdmin.class
+fr\blackbalrog\oneblock\api\events\IslandCreateEvent.class
 fr\blackbalrog\oneblock\commands\subs\admin\world\actions\CreateWorldAction.class
 fr\blackbalrog\oneblock\listeners\island\protections\player\ProtectionInteractListener.class
-fr\blackbalrog\oneblock\commands\subs\player\island\SubCommandDeleteIsland$1.class
 fr\blackbalrog\oneblock\world\island\border\BorderIsland$1.class
 fr\blackbalrog\oneblock\api\listener\manager\ProtectionService.class
 fr\blackbalrog\oneblock\api\database\manager\SQLQueryManagerIsland.class
@@ -41,9 +42,11 @@ fr\blackbalrog\oneblock\world\generator\AsyncOneBlockWorld$2.class
 fr\blackbalrog\oneblock\api\builder\ItemBuilder.class
 fr\blackbalrog\oneblock\api\database\builder\ADatabase.class
 fr\blackbalrog\oneblock\listeners\PlayerQuitListener.class
+fr\blackbalrog\oneblock\api\manager\IslandManager$1.class
 fr\blackbalrog\oneblock\api\sessions\SessionManager.class
 fr\blackbalrog\oneblock\commands\subs\player\gestions\invite\SubCommandInvite.class
 fr\blackbalrog\oneblock\api\database\connection\DatabaseReference.class
+fr\blackbalrog\oneblock\api\database\connection\functions\SQLFunction.class
 fr\blackbalrog\oneblock\api\command\handler\player\SubCommandPlayer.class
 fr\blackbalrog\oneblock\api\database\connection\Database.class
 fr\blackbalrog\oneblock\world\island\border\BorderIsland.class
@@ -55,6 +58,7 @@ fr\blackbalrog\oneblock\api\sessions\SessionWarps.class
 fr\blackbalrog\oneblock\commands\subs\player\SubCommandSpawn.class
 fr\blackbalrog\oneblock\api\message\ConsoleMessage.class
 fr\blackbalrog\oneblock\world\island\utils\GridPos.class
+fr\blackbalrog\oneblock\api\events\IslandDeleteEvent.class
 fr\blackbalrog\oneblock\api\sessions\SessionPlayer.class
 fr\blackbalrog\oneblock\commands\subs\admin\update\SubCommandUpdate.class
 fr\blackbalrog\oneblock\api\color\Hexadecimal.class
@@ -64,6 +68,7 @@ fr\blackbalrog\oneblock\commands\subs\player\gestions\warps\actions\SubCommandCr
 fr\blackbalrog\oneblock\listeners\blocks\RegenBlockListener.class
 fr\blackbalrog\oneblock\world\generator\AsyncOneBlockWorld$1.class
 fr\blackbalrog\oneblock\api\manager\InvitationManager.class
+fr\blackbalrog\oneblock\api\database\manager\SQLManagerWarp.class
 fr\blackbalrog\oneblock\commands\subs\admin\update\actions\PrestigeAction.class
 fr\blackbalrog\oneblock\listeners\admin\TeleportBorderListener.class
 fr\blackbalrog\oneblock\commands\subs\admin\world\SubCommandWorld.class

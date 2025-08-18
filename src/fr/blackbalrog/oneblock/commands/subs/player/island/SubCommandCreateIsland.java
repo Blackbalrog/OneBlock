@@ -5,6 +5,8 @@ import fr.blackbalrog.oneblock.api.command.handler.player.SubCommandPlayer;
 import fr.blackbalrog.oneblock.api.configurations.DefaultConfiguration;
 import fr.blackbalrog.oneblock.api.database.libs.IslandDatabase;
 import fr.blackbalrog.oneblock.api.database.libs.IslandMemberDatabase;
+import fr.blackbalrog.oneblock.api.events.BreackBlockGeneratorEvent;
+import fr.blackbalrog.oneblock.api.events.IslandCreateEvent;
 import fr.blackbalrog.oneblock.api.message.Console;
 import fr.blackbalrog.oneblock.api.message.ConsoleMessage;
 import fr.blackbalrog.oneblock.api.roles.Role;
@@ -46,6 +48,7 @@ public class SubCommandCreateIsland implements SubCommandPlayer
 			this.console.setError(ConsoleMessage.isNotPlayer());
 			return false;
 		}
+		
 		Player player = (Player)sender;
 		UUID playerId = player.getUniqueId();
 		
@@ -89,6 +92,9 @@ public class SubCommandCreateIsland implements SubCommandPlayer
 		// Crée la session île
 		this.sessionManager.createSessionIslandId(islandId);
 		SessionIsland sessionIsland = this.sessionManager.getSessionIslandId(islandId);
+		
+		IslandCreateEvent islandCreateEvent = new IslandCreateEvent(player, sessionIsland);
+		Bukkit.getServer().getPluginManager().callEvent(islandCreateEvent);
 		
 		sessionIsland.setIslandId(islandId);
 		sessionIsland.setOwner(playerId);
@@ -179,8 +185,17 @@ public class SubCommandCreateIsland implements SubCommandPlayer
 				))
 				.collect(Collectors.toSet());
 		
+		Set<GridPos> usedFromDeletion = OneBlock.getInstance().getDeleteIslandManager().getMapDelete().entrySet().stream()
+				.filter(e -> e.getValue().get())
+				.map(Map.Entry::getKey)
+				.map(loc -> new GridPos(
+						(int) Math.round(loc.getX() / spacing),
+						(int) Math.round(loc.getZ() / spacing)))
+				.collect(Collectors.toSet());
+		
 		Set<GridPos> used = new HashSet<>(usedFromDb);
 		used.addAll(usedFromSession);
+		used.addAll(usedFromDeletion);
 		
 		Deque<GridPos> queue = new ArrayDeque<>();
 		Set<GridPos> visited = new HashSet<>();
@@ -195,7 +210,12 @@ public class SubCommandCreateIsland implements SubCommandPlayer
 			GridPos cur = queue.poll();
 			if (!used.contains(cur))
 			{
-				return new Location(world,cur.x * spacing, 100, cur.z * spacing);
+				return new Location(
+						world,
+						cur.x * spacing,
+						100,
+						cur.z * spacing
+						);
 			}
 			for (int[] d : dirs)
 			{

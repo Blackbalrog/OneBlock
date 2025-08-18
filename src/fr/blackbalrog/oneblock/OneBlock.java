@@ -7,7 +7,9 @@ import fr.blackbalrog.oneblock.api.database.connection.Database;
 import fr.blackbalrog.oneblock.api.database.libs.IslandDatabase;
 import fr.blackbalrog.oneblock.api.database.libs.IslandMemberDatabase;
 import fr.blackbalrog.oneblock.api.database.libs.IslandWarpDatabase;
+import fr.blackbalrog.oneblock.api.manager.DeleteIslandManager;
 import fr.blackbalrog.oneblock.api.manager.InvitationManager;
+import fr.blackbalrog.oneblock.api.manager.IslandManager;
 import fr.blackbalrog.oneblock.api.message.Console;
 import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
 import fr.blackbalrog.oneblock.api.sessions.SessionManager;
@@ -39,6 +41,9 @@ import fr.blackbalrog.oneblock.listeners.items.InteractItemChangeLocationBlockRe
 import fr.blackbalrog.oneblock.world.generator.AsyncOneBlockWorld;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -70,6 +75,7 @@ public class OneBlock extends JavaPlugin
 	private InvitationManager invitationManager;
 	private static Economy economie = null;
 	private IslandWarpDatabase islandWarpDatabase;
+	private DeleteIslandManager deleteIslandManager;
 	
 	@Override
 	public void onEnable()
@@ -98,6 +104,22 @@ public class OneBlock extends JavaPlugin
 		this.initializeSessions();
 		
 		this.invitationManager = new InvitationManager();
+		this.deleteIslandManager = new DeleteIslandManager();
+		// Si le serveur crash ajouter un fichier pour sauvegarder la localisation du centre afin de continuer la suppression
+		for (String key : this.deleteIslandManager.getConfiguration().getKeys(false))
+		{
+			ConfigurationSection section = this.deleteIslandManager.getConfiguration().getConfigurationSection(key);
+			
+			World world = Bukkit.getWorld(section.getString("world"));
+			if (world == null) continue;
+			
+			int x = section.getInt("x");
+			int z = section.getInt("z");
+			
+			Location center = new Location(world, x, Integer.MAX_VALUE, z);
+			
+			new IslandManager().deleteIslandArea(center, section.getInt("radius"));
+		}
 		
 		this.registerCommands();
 		this.registerListeners();
@@ -346,6 +368,11 @@ public class OneBlock extends JavaPlugin
 	public InvitationManager getInvitationManager()
 	{
 		return this.invitationManager;
+	}
+	
+	public DeleteIslandManager getDeleteIslandManager()
+	{
+		return this.deleteIslandManager;
 	}
 	
 	public static Economy getEconomy()

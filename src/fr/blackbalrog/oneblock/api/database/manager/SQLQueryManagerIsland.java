@@ -111,7 +111,7 @@ public class SQLQueryManagerIsland
 			
 			// Écrire les lignes mises à jour dans le fichier
 			Files.write(filePath, lines, StandardCharsets.UTF_8);
-			this.console.setDebug("Requête SQL mise à jour avec succès dans le fichier '" + sessionIsland.getIslandId() + ".sql'");
+			//this.console.setDebug("Requête SQL mise à jour avec succès dans le fichier '" + sessionIsland.getIslandId() + ".sql'");
 			
 		}
 		catch (IOException exception)
@@ -145,11 +145,11 @@ public class SQLQueryManagerIsland
 				}
 				
 				Files.write(filePath, updatedLines, StandardCharsets.UTF_8);
-				this.console.setDebug("Actions pour l'uuid de l'île " + sessionIsland.getIslandId().toString() + " supprimées avec succès dans le fichier");
+				//this.console.setDebug("Actions pour l'uuid de l'île " + sessionIsland.getIslandId().toString() + " supprimées avec succès dans le fichier");
 			}
 			else
 			{
-				this.console.setError("Le fichier pour l'uuid de l'île " + sessionIsland.getIslandId().toString() + " n'existe pas");
+				//this.console.setError("Le fichier pour l'uuid de l'île " + sessionIsland.getIslandId().toString() + " n'existe pas");
 			}
 		}
 		catch (IOException exception)

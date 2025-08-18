@@ -11,6 +11,7 @@ import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
 import fr.blackbalrog.oneblock.api.sessions.SessionIslandMember;
 import fr.blackbalrog.oneblock.api.sessions.SessionManager;
 import fr.blackbalrog.oneblock.api.sessions.SessionPlayer;
+import fr.blackbalrog.oneblock.world.island.border.BorderIsland;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -94,7 +95,7 @@ public class SubCommandPrestiges implements SubCommandPlayer
 		SQLQueryManagerIsland sqlQueryManagerIsland = new SQLQueryManagerIsland();
 		sqlQueryManagerIsland.saveQueryIslandToFile(sessionIsland);
 		
-		
+		new BorderIsland().setBorder(player, sessionIsland.getCenterLocation(), sessionIsland.getIslandSize().getBlockX());
 		
 		player.sendMessage(this.prefix + "§7Bravo vous avez gagner 1 prestige");
 		return true;

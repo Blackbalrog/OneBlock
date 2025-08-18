@@ -9,7 +9,6 @@ import fr.blackbalrog.oneblock.api.message.Console;
 import fr.blackbalrog.oneblock.api.roles.Role;
 import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
 import fr.blackbalrog.oneblock.api.sessions.SessionIslandMember;
-import fr.blackbalrog.oneblock.api.sessions.SessionManager;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -22,11 +21,6 @@ import java.util.*;
 public class IslandMemberDatabase extends ADatabase
 {
 	
-	private Connection connection = OneBlock.getInstance().getDatabase().getConnection();
-	private SessionManager sessionManager = OneBlock.getInstance().getSessionManager();
-	private Console console = OneBlock.getInstance().getConsole();
-	private Database database = OneBlock.getInstance().getDatabase();
-	
 	public void createTableMember()
 	{
 		
@@ -38,39 +32,9 @@ public class IslandMemberDatabase extends ADatabase
 				.addStatement("ALTER TABLE {table} ADD COLUMN permissions   JSON                    NOT NULL")
 				.addStatement("ALTER TABLE {table} ADD COLUMN added_at      TIMESTAMP DEFAULT       CURRENT_TIMESTAMP")
 				
-				.addStatement("PRIMARY KEY(island_id, member_uuid)")
-				.addStatement("FOREIGN KEY(island_id) REFERENCES islands(island_id) ON DELETE CASCADE")
-				.addStatement("INDEX idx_member(member_uuid)")
+				.addStatement("ALTER TABLE {table} ADD CONSTRAINT fk_islands FOREIGN KEY(island_id) REFERENCES islands(island_id) ON DELETE CASCADE")
+				.addStatement("ALTER TABLE {table} ADD INDEX idx_member (member_uuid)")
 				.build();
-		
-		/*
-		String sql = """
-            CREATE TABLE IF NOT EXISTS island_members (
-              island_id     CHAR(36)               NOT NULL,
-              member_uuid   CHAR(36)               NOT NULL,
-              role          ENUM('OWNER','MEMBER') NOT NULL,
-              permissions   JSON                   NOT NULL,
-              added_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-              PRIMARY KEY(island_id, member_uuid),
-              FOREIGN KEY(island_id) REFERENCES islands(island_id) ON DELETE CASCADE,
-              INDEX idx_member(member_uuid)
-            );
-            """;
-		
-		try (Statement statement = this.connection.createStatement())
-		{
-			statement.executeUpdate(sql);
-		}
-		catch (SQLException exeption)
-		{
-			this.console.setError("Erreur création table island_members: " + exeption.getMessage());
-			//exeption.printStackTrace();
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
-		}
-		*/
 	}
 	
 	/**
@@ -78,44 +42,44 @@ public class IslandMemberDatabase extends ADatabase
 	 */
 	public void upsertMember(UUID islandId, SessionIslandMember sessionIslandMember, UUID member)
 	{
-		String sql = """
-        REPLACE INTO island_members (
-            island_id, member_uuid, role, permissions
-        ) VALUES (?, ?, ?, ?);
-    """;
+		final String sql = """
+	        REPLACE INTO island_members (island_id, member_uuid, role, permissions)
+	        VALUES (?, ?, ?, ?);
+        """;
 		
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
+		try
 		{
-			preparedStatement.setString(1, islandId.toString());
-			preparedStatement.setString(2, member.toString());
-			preparedStatement.setString(3, sessionIslandMember.getRole(member).name());
-			
-			// Sérialiser les permissions du membre en JSON
-			Map<Permissions, Boolean> memberPermissions = sessionIslandMember.getPermissionMemberMap().get(member);
-			JSONObject permissionsJSON = new JSONObject();
-			
-			if (memberPermissions != null)
-			{
-				for (Map.Entry<Permissions, Boolean> entry : memberPermissions.entrySet())
+			super.withConnectionRetry(connection -> {
+				try (PreparedStatement preparedStatement = connection.prepareStatement(sql))
 				{
-					permissionsJSON.put(entry.getKey().name(), entry.getValue());
+					preparedStatement.setString(1, islandId.toString());
+					preparedStatement.setString(2, member.toString());
+					preparedStatement.setString(3, sessionIslandMember.getRole(member).name());
+					
+					Map<Permissions, Boolean> memberPermissions = sessionIslandMember.getPermissionMemberMap().get(member);
+					
+					JSONObject permissionsJSON = new org.json.JSONObject();
+					if (memberPermissions != null)
+					{
+						for (var entry : memberPermissions.entrySet())
+						{
+							permissionsJSON.put(entry.getKey().name(), entry.getValue());
+						}
+					}
+					else
+					{
+						super.getConsole().setDebug("Aucune permission trouvée pour le membre " + member);
+					}
+					
+					preparedStatement.setString(4, permissionsJSON.toString());
+					preparedStatement.executeUpdate();
+					return null;
 				}
-			}
-			else
-			{
-				this.console.setDebug("Aucune permission trouvée pour le membre " + member);
-			}
-			
-			preparedStatement.setString(4, permissionsJSON.toString());
-			preparedStatement.executeUpdate();
+			});
 		}
-		catch (SQLException exception)
+		catch (SQLException exeption)
 		{
-			this.console.setError("Erreur upsertMember: " + exception.getMessage());
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
+			super.getConsole().setError("Erreur upsertMember: " + exeption.getMessage());
 		}
 	}
 	
@@ -130,37 +94,69 @@ public class IslandMemberDatabase extends ADatabase
 		
 		try
 		{
-			// Vérifier si le fichier existe
-			if (Files.exists(filePath))
+			if (!Files.exists(filePath))
 			{
-				// Lire le contenu du fichier
-				List<String> queries = Files.readAllLines(filePath, StandardCharsets.UTF_8);
-				
-				// Se connecter à la base de données
-				try (Connection connection = this.database.getConnection())
+				super.getConsole().setError("Le fichier SQL pour l'île " + islandId + " n'existe pas");
+				return;
+			}
+			
+			// Lire + filtrer
+			List<String> queries = Files.readAllLines(filePath, StandardCharsets.UTF_8).stream()
+					.map(String::trim)
+					.filter(filter -> !filter.isEmpty() && !filter.startsWith("--") && !filter.startsWith("#"))
+					.toList();
+			
+			if (queries.isEmpty())
+			{
+				super.getConsole().setDebug("Aucune requête à exécuter pour l'île " + islandId);
+				return;
+			}
+			
+			// Exécuter en transaction + batch, avec 1 retry réseau
+			super.withConnectionRetry(connection -> {
+				boolean oldAuto = connection.getAutoCommit();
+				connection.setAutoCommit(false);
+				try (Statement statement = connection.createStatement())
 				{
-					// Exécuter chaque requête SQL lue du fichier
-					for (String query : queries)
+					for (String querie : queries)
 					{
-						try (PreparedStatement preparedStatement = connection.prepareStatement(query))
-						{
-							// Exécuter la requête
-							preparedStatement.executeUpdate();
-						}
+						statement.addBatch(querie);
 					}
-					
-					this.console.setDebug("Requête(s) SQL envoyée(s) à la base de données");
+					statement.executeBatch();
+					connection.commit();
+					super.getConsole().setDebug("Requête(s) SQL appliquée(s) pour l'île " + islandId);
 				}
-			}
-			else
-			{
-				this.console.setError("Le fichier SQL pour l'île " + islandId + " n'existe pas");
-			}
-		} catch (IOException | SQLException exception)
+				catch (SQLException exeption)
+				{
+					try
+					{
+						connection.rollback();
+					}
+					catch (SQLException ignore) {}
+					throw exeption;
+				}
+				finally
+				{
+					try
+					{
+						connection.setAutoCommit(oldAuto);
+					}
+					catch (SQLException ignore) {}
+				}
+				return null;
+			});
+			
+		}
+		catch (IOException exeption)
 		{
-			exception.printStackTrace();
+			exeption.printStackTrace();
+		}
+		catch (SQLException exeption)
+		{
+			super.getConsole().setError("sendFromFileToDatabase(members, " + islandId + "): " + exeption.getMessage());
 		}
 	}
+
 	
 	
 	/**
@@ -168,109 +164,96 @@ public class IslandMemberDatabase extends ADatabase
 	 */
 	public SessionIslandMember loadMember(UUID memberUuid, SessionIsland sessionIsland)
 	{
-		String sql = """
-        SELECT role, permissions
-        FROM island_members
-        WHERE island_id = ?
-        AND member_uuid = ?;
-    """;
+		final String sql = """
+            SELECT role, permissions
+            FROM island_members
+            WHERE island_id = ?
+                AND member_uuid = ?;
+        """;
 		
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
+		try
 		{
-			preparedStatement.setString(1, sessionIsland.getIslandId().toString());
-			preparedStatement.setString(2, memberUuid.toString());
-			
-			try (ResultSet resultSet = preparedStatement.executeQuery())
-			{
-				SessionIslandMember sessionIslandMember = sessionIsland.getSessionIslandMember();
-				
-				if (!resultSet.next())
+			return super.withConnectionRetry(conn -> {
+				try (PreparedStatement preparedStatement = conn.prepareStatement(sql))
 				{
-					// Aucun membre trouvé, on retourne un membre vide
-					return sessionIslandMember;
-				}
-				
-				// Ajouter le membre et définir son rôle
-				sessionIslandMember.addMember(memberUuid);
-				sessionIslandMember.setRole(memberUuid, Role.valueOf(resultSet.getString("role")));
-				
-				// Désérialisation des permissions à partir du JSON
-				String permissionsJson = resultSet.getString("permissions");
-				if (permissionsJson != null && !permissionsJson.isEmpty())
-				{
-					JSONObject permissionsJSON = new JSONObject(permissionsJson);
-					Map<Permissions, Boolean> memberPermissions = new HashMap<>();
+					preparedStatement.setString(1, sessionIsland.getIslandId().toString());
+					preparedStatement.setString(2, memberUuid.toString());
 					
-					// Désérialisation des permissions
-					for (String key : permissionsJSON.keySet())
+					try (ResultSet resultSet = preparedStatement.executeQuery())
 					{
-						try
+						SessionIslandMember sessionIslandMember = sessionIsland.getSessionIslandMember();
+						
+						if (!resultSet.next())
 						{
-							Permissions permission = Permissions.valueOf(key); // Récupérer la permission à partir de son nom
-							memberPermissions.put(permission, permissionsJSON.getBoolean(key)); // Ajouter la permission à la map
+							// Pas d'entrée en DB → on renvoie l'objet existant tel quel
+							return sessionIslandMember;
 						}
-						catch (IllegalArgumentException e)
+						
+						// Rôle
+						sessionIslandMember.addMember(memberUuid);
+						sessionIslandMember.setRole(memberUuid, Role.valueOf(resultSet.getString("role")));
+						
+						// Permissions (JSON → Map<Permissions, Boolean>)
+						String permissionsJson = resultSet.getString("permissions");
+						if (permissionsJson != null && !permissionsJson.isEmpty())
 						{
-							this.console.setError("Permission invalide trouvée dans le JSON: " + key);
-							continue;  // Ignorer les permissions invalides
+							JSONObject obj = new JSONObject(permissionsJson);
+							Map<Permissions, Boolean> map = new java.util.EnumMap<>(Permissions.class);
+							
+							for (String key : obj.keySet())
+							{
+								try
+								{
+									Permissions perm = Permissions.valueOf(key);
+									map.put(perm, obj.getBoolean(key));
+								}
+								catch (IllegalArgumentException ex)
+								{
+									super.getConsole().setError("Permission invalide dans le JSON: " + key);
+								}
+							}
+							sessionIslandMember.getPermissionMemberMap().put(memberUuid, map);
 						}
+						else
+						{
+							super.getConsole().setDebug("Aucune permission trouvée pour le membre " + memberUuid);
+						}
+						return sessionIslandMember;
 					}
-					
-					// Appliquer les permissions au membre
-					sessionIslandMember.getPermissionMemberMap().put(memberUuid, memberPermissions);
 				}
-				else
-				{
-					this.console.setDebug("Aucune permission trouvée pour le membre " + memberUuid);
-				}
-				
-				return sessionIslandMember;
-			}
+			});
 		}
-		catch (SQLException exception)
+		catch (SQLException exeption)
 		{
-			this.console.setError("Erreur lors du chargement du membre de l'île: " + exception.getMessage());
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
+			super.getConsole().setError("Erreur loadMember: " + exeption.getMessage());
 			return null;
 		}
 	}
+	
 	
 	/**
 	 * Pour une île, renvoie la liste des membres (UUID) peu importe le rôle.
 	 */
 	public List<UUID> getMembersForIsland(UUID islandId)
 	{
+		String sql = "SELECT member_uuid FROM island_members WHERE island_id = ?;";
 		List<UUID> list = new ArrayList<>();
-		String sql = """
-            SELECT member_uuid
-              FROM island_members
-             WHERE island_id = ?;
-            """;
-		
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
+		try (Connection connection = super.getConnection(); PreparedStatement preparedStatement = connection.prepareStatement(sql))
 		{
 			preparedStatement.setString(1, islandId.toString());
-			try (ResultSet resultSet = preparedStatement.executeQuery())
+			try (ResultSet rs = preparedStatement.executeQuery())
 			{
-				while (resultSet.next())
-				{
-					list.add(UUID.fromString(resultSet.getString("member_uuid")));
-				}
+				while (rs.next()) list.add(UUID.fromString(rs.getString(1)));
 			}
+			return list;
 		}
 		catch (SQLException exeption)
 		{
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
-			//throw new RuntimeException(exeption);
+			super.getConsole().setError("getMembersForIsland: " + exeption.getMessage());
+			return list;
 		}
-		return list;
 	}
+
 	
 	/**
 	 * A utiliser que si ont delete l'île
@@ -278,22 +261,24 @@ public class IslandMemberDatabase extends ADatabase
 	 */
 	public void deleteMembersOfIsland(UUID islandId)
 	{
-		String sql = "DELETE FROM island_members WHERE island_id = ?;";
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
+		final String sql = "DELETE FROM island_members WHERE island_id = ?;";
+		try
 		{
-			preparedStatement.setString(1, islandId.toString());
-			preparedStatement.executeUpdate();
+			super.withConnectionRetry(conn -> {
+				try (PreparedStatement preparedStatement = conn.prepareStatement(sql))
+				{
+					preparedStatement.setString(1, islandId.toString());
+					preparedStatement.executeUpdate();
+					return null;
+				}
+			});
 		}
 		catch (SQLException exeption)
 		{
-			this.console.setError("Erreur deleteMembersOfIsland: " + exeption.getMessage());
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
-			//exeption.printStackTrace();
+			super.getConsole().setError("Erreur deleteMembersOfIsland: " + exeption.getMessage());
 		}
 	}
+	
 	
 	/**
 	 *
@@ -304,22 +289,47 @@ public class IslandMemberDatabase extends ADatabase
 	 */
 	public void deleteMember(UUID islandId, UUID memberUuid)
 	{
-		String sql = "DELETE FROM island_members WHERE island_id = ? AND member_uuid = ?;";
-		
-		try (PreparedStatement preparedStatement = this.connection.prepareStatement(sql))
+		final String sql = "DELETE FROM island_members WHERE island_id = ? AND member_uuid = ?;";
+		try
 		{
-			preparedStatement.setString(1, islandId.toString());
-			preparedStatement.setString(2, memberUuid.toString());
-			preparedStatement.executeUpdate();
+			super.withConnectionRetry(conn -> {
+				try (PreparedStatement preparedStatement = conn.prepareStatement(sql))
+				{
+					preparedStatement.setString(1, islandId.toString());
+					preparedStatement.setString(2, memberUuid.toString());
+					preparedStatement.executeUpdate();
+					return null;
+				}
+			});
 		}
 		catch (SQLException exeption)
 		{
-			console.setError("Erreur deleteMember: " + exeption.getMessage());
-			if (this.database.isDisconnected())
-			{
-				this.database.connect();
-			}
-			//ex.printStackTrace();
+			super.getConsole().setError("Erreur deleteMember: " + exeption.getMessage());
+		}
+	}
+	
+	
+	// Renvoie l'île du joueur, ou null s'il n'est membre nulle part
+	public UUID findIslandIdByMember(UUID memberUuid)
+	{
+		final String sql = "SELECT island_id FROM island_members WHERE member_uuid = ? LIMIT 1;";
+		try
+		{
+			return super.withConnectionRetry(connexion -> {
+				try (PreparedStatement preparedStatement = connexion.prepareStatement(sql))
+				{
+					preparedStatement.setString(1, memberUuid.toString());
+					try (ResultSet resultSet = preparedStatement.executeQuery())
+					{
+						return resultSet.next() ? UUID.fromString(resultSet.getString(1)) : null;
+					}
+				}
+			});
+		}
+		catch (SQLException exeption)
+		{
+			super.getConsole().setError("findIslandIdByMember: " + exeption.getMessage());
+			return null;
 		}
 	}
 	

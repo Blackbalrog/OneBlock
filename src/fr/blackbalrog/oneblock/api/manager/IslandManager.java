@@ -6,7 +6,10 @@ import fr.blackbalrog.oneblock.api.sessions.SessionIsland;
 import fr.blackbalrog.oneblock.api.sessions.SessionManager;
 import fr.blackbalrog.oneblock.world.OneBlockWorldManager;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.UUID;
@@ -86,4 +89,62 @@ public class IslandManager
 		return insideX && insideZ;  // Retourner true si le joueur est dans les limites de l'île
 	}
 	
+	public void deleteIslandArea(Location center, int radius)
+	{
+		OneBlock.getInstance().getDeleteIslandManager().addMapDeleteIsland(center, radius);
+		
+		World world   = center.getWorld();
+		int centerX   = center.getBlockX();
+		int centerZ   = center.getBlockZ();
+		int maxHeight = world.getMaxHeight() - 1;
+		
+		new BukkitRunnable()
+		{
+			// pointeurs pour itérer x -> z -> y
+			int x = -radius;
+			int y = maxHeight;
+			int z = -radius;
+			final int batchSize = 1000; // blocs max supprimés par tick
+			
+			@Override
+			public void run()
+			{
+				int count = 0;
+				
+				// tant qu'on n'a pas atteint batchSize et qu'il reste des couches
+				while (count < batchSize && y >= 0)
+				{
+					// on ne s'intéresse qu'aux blocs dans le disque
+					if (x * x + z * z <= radius * radius)
+					{
+						Block b = world.getBlockAt(centerX + x, y, centerZ + z);
+						// on supprime seulement si ce n'est pas déjà de l'air
+						if (b.getType() != Material.AIR)
+						{
+							b.setType(Material.AIR, false);
+							count++;
+						}
+					}
+					// avancée dans la grille: x -> z -> y
+					x++;
+					if (x > radius)
+					{
+						x = -radius;
+						z++;
+						if (z > radius)
+						{
+							z = -radius;
+							y--;
+						}
+					}
+				}
+				
+				if (y < 0)
+				{
+					OneBlock.getInstance().getDeleteIslandManager().heDeleteIt(center);
+					this.cancel();
+				}
+			}
+		}.runTaskTimer(OneBlock.getInstance(), 0L, 1L);
+	}
 }

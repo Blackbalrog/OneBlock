@@ -6,6 +6,9 @@ import fr.blackbalrog.oneblock.api.database.libs.IslandDatabase;
 import fr.blackbalrog.oneblock.api.database.libs.IslandMemberDatabase;
 import fr.blackbalrog.oneblock.api.database.manager.SQLQueryManagerIsland;
 import fr.blackbalrog.oneblock.api.database.manager.SQLQueryManagerMember;
+import fr.blackbalrog.oneblock.api.events.IslandCreateEvent;
+import fr.blackbalrog.oneblock.api.events.IslandDeleteEvent;
+import fr.blackbalrog.oneblock.api.manager.IslandManager;
 import fr.blackbalrog.oneblock.api.message.Console;
 import fr.blackbalrog.oneblock.api.message.ConsoleMessage;
 import fr.blackbalrog.oneblock.api.roles.Role;
@@ -23,7 +26,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -80,9 +82,12 @@ public class SubCommandDeleteIsland implements SubCommandPlayer
 			return false;
 		}
 		
+		IslandDeleteEvent islandDeleteEvent = new IslandDeleteEvent(player, sessionIsland);
+		Bukkit.getServer().getPluginManager().callEvent(islandDeleteEvent);
+		
 		int size = sessionIsland.getIslandSize().getBlockX();
 		Location center = sessionIsland.getCenterLocation();
-		this.deleteIslandArea(center, size);
+		new IslandManager().deleteIslandArea(center, size);
 		
 		UUID islandId = sessionIsland.getIslandId();
 		
@@ -100,13 +105,13 @@ public class SubCommandDeleteIsland implements SubCommandPlayer
 		sqlQueryManagerIsland.deleteActionSQLIslandFromFile(sessionIsland);
 		sqlQueryManagerMember.deleteActionSQLMemberFromFile(sessionIsland, playerId);
 		
-		
 		Bukkit.getScheduler().runTaskLater(OneBlock.getInstance(), () -> {
 			sessionPlayer.setSessionIsland(null);
 		}, 1L);
 		
 		player.sendMessage(this.prefix + "§7Île supprimée");
 		player.teleport(new SpawnLocation().getLocationSpawn(player));
+		
 		return true;
 	}
 	
@@ -114,44 +119,5 @@ public class SubCommandDeleteIsland implements SubCommandPlayer
 	public List<String> tabCompletePlayer(CommandSender sender, String[] args)
 	{
 		return List.of();
-	}
-	
-	public void deleteIslandArea(Location center, int radius)
-	{
-		List<Block> blocks = new ArrayList<>();
-		
-		for (int x = - radius; x <= radius; x++)
-		{
-			for (int y = 0; y < center.getWorld().getMaxHeight(); y++)
-			{
-				for (int z = - radius; z <= radius; z++)
-				{
-					Location location = center.clone().add(x, y, z);
-					blocks.add(location.getBlock());
-				}
-			}
-		}
-		
-		new BukkitRunnable()
-		{
-			int index = 0;
-			final int batchSize = 1000;
-			
-			@Override
-			public void run()
-			{
-				int count = 0;
-				while (index < blocks.size() && count < batchSize)
-				{
-					Block block = blocks.get(index++);
-					block.setType(Material.AIR, false);
-					count++;
-				}
-				if (index >= blocks.size())
-				{
-					this.cancel();
-				}
-			}
-		}.runTaskTimer(OneBlock.getInstance(), 0L, 1L);
 	}
 }

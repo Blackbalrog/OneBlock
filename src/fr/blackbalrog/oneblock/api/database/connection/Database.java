@@ -26,17 +26,46 @@ public class Database
 		int port = OneBlock.getInstance().getConfiguration().getInt("Database.port");
 		
 		// Configurer HikariCP
-		HikariConfig config = new HikariConfig();
-		config.setJdbcUrl("jdbc:mysql://" + host + ":" + port + "/" + dbName + "?useSSL=false&serverTimezone=UTC");
-		config.setUsername(username);
-		config.setPassword(password);
-		config.setMaximumPoolSize(50); // Nombre maximum de connexions dans le pool
-		config.setConnectionTimeout(30000); // Timeout de connexion
-		config.setIdleTimeout(600000); // Timeout d'inactivité des connexions
-		config.setMaxLifetime(1800000); // Durée de vie maximale d'une connexion
+		HikariConfig hikariConfig = new HikariConfig();
+		String jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName
+				+ "?useSSL=false"
+				+ "&serverTimezone=UTC"
+				+ "&tcpKeepAlive=true"
+				+ "&useUnicode=true&characterEncoding=utf8"
+				+ "&rewriteBatchedStatements=true";
 		
-		// Initialiser le pool de connexions
-		this.dataSource = new HikariDataSource(config);
+		hikariConfig.setJdbcUrl(jdbcUrl);
+		hikariConfig.setUsername(username);
+		hikariConfig.setPassword(password);
+		
+		// Taille de pool raisonnable pour un plugin Spigot
+		hikariConfig.setMaximumPoolSize(5);
+		hikariConfig.setMinimumIdle(1);
+		
+		// Timeouts du pool
+		hikariConfig.setConnectionTimeout(10_000);   // attendre 10s max pour une connexion
+		hikariConfig.setValidationTimeout(5_000);
+		
+		// IMPORTANT: tous < wait_timeout MySQL
+		hikariConfig.setMaxLifetime(1_700_000);     // ~28 min : on remplace AVANT que MySQL coupe
+		hikariConfig.setIdleTimeout(300_000);       // 5 min : les connexions inactives sont fermées
+		hikariConfig.setKeepaliveTime(120_000);     // ping périodique pour éviter l’endormissement
+		hikariConfig.setValidationTimeout(5_000);   // délai max pour valider une connexion
+		hikariConfig.setLeakDetectionThreshold(20_000); // log si une connexion reste ouverte > 20s
+		// Laisse Hikari utiliser JDBC4 isValid(); sinon :
+		hikariConfig.setConnectionTestQuery("SELECT 1"); // si tu préfères un test explicite
+		// (optionnel)
+		hikariConfig.addDataSourceProperty("tcpKeepAlive", "true");
+		
+		// Perfs MySQL courantes
+		hikariConfig.addDataSourceProperty("cachePrepStmts", "true");
+		hikariConfig.addDataSourceProperty("prepStmtCacheSize", "250");
+		hikariConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+		
+		// Optionnel: utile pour diagnostiquer une connexion empruntée trop longtemps
+		// config.setLeakDetectionThreshold(20_000); // 20s
+		
+		this.dataSource = new HikariDataSource(hikariConfig);
 	}
 	
 	// Méthode pour se connecter explicitement à la base de données (optionnelle)
@@ -61,21 +90,11 @@ public class Database
 	
 	
 	// Méthode pour obtenir une connexion
-	public Connection getConnection()
+	// Database.java
+	public Connection getConnection() throws SQLException
 	{
-		try
-		{
-			Connection connection = dataSource.getConnection();
-			if (connection != null && connection.isValid(2))
-			{
-				return connection;  // Retourne la connexion si elle est valide
-			}
-		}
-		catch (SQLException exeption)
-		{
-			//this.console.setError("Erreur lors de la récupération de la connexion à la base de données: " + exeption.getMessage());
-		}
-		return null;  // Si la connexion est invalide ou null
+		// Hikari rend déjà une connexion valide (il teste via JDBC4 / ou ta test query)
+		return this.dataSource.getConnection();
 	}
 	
 	
@@ -119,5 +138,10 @@ public class Database
 				this.console.setError("Erreur lors du ping de la base de données: " + exeption.getMessage());
 			}
 		}, 0, 30, TimeUnit.MINUTES);
+	}
+	
+	public HikariDataSource getDataSource()
+	{
+		return this.dataSource;
 	}
 }

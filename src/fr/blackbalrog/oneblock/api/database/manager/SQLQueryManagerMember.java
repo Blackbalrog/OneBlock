@@ -96,7 +96,7 @@ public class SQLQueryManagerMember
 			
 			// Écrire les lignes mises à jour dans le fichier
 			Files.write(filePath, lines, StandardCharsets.UTF_8);
-			this.console.setDebug("Requête SQL mise à jour avec succès dans le fichier " + sessionIsland.getIslandId() + "'.sql'");
+			//this.console.setDebug("Requête SQL mise à jour avec succès dans le fichier " + sessionIsland.getIslandId() + "'.sql'");
 			
 		}
 		catch (IOException exception)
@@ -132,7 +132,7 @@ public class SQLQueryManagerMember
 				
 				// Écrire les lignes mises à jour dans le fichier
 				Files.write(filePath, updatedLines, StandardCharsets.UTF_8);
-				this.console.setDebug("Actions pour le membre avec UUID " + member + " supprimées avec succès dans le fichier");
+				//this.console.setDebug("Actions pour le membre avec UUID " + member + " supprimées avec succès dans le fichier");
 			}
 			else
 			{
